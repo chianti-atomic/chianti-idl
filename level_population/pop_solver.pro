@@ -265,6 +265,12 @@ PRO pop_solver, input, t, xne, pop,  data_str=data_str, $
 ;            Bug in computing routine run time has been corrected.
 ;      v.12, 01-Mar-2023, Peter Young
 ;            The /noionrec keyword was not working, so this has been fixed.
+;      v.13, 03-Dec-2026, Peter Young
+;            Previously the routine did not use the cilvl and reclvl files
+;            for He-like ions, since they have been superceded by the
+;            two-ion models (CHIANTI 9). However, na_10 does not have a two
+;            ion model so the reclvl file needs to be used. The check for
+;            He-like ions has therefore been removed.
 ;-
 
 IF n_params() LT 4 THEN BEGIN
@@ -413,7 +419,9 @@ IF sumtst EQ 0 THEN BEGIN
 
    ; Includes rec/ion corrections if ion is not He-like
    ; Note that this code works with the combined 2-ion models.
-        IF status_ionrec GT 0 and iz-ion ne 1 THEN begin 
+; 3-Dec-2026, PRY: removed check on He-like ions
+;        IF status_ionrec GT 0 and iz-ion ne 1 THEN begin 
+        IF status_ionrec GT 0 THEN begin
           p=correct_pops(p, t[j], xne[i],  rates1.ion_data.ionrec, C , $
                          rrate=rrate,crate=crate,correction=correction, $
                          frac_low=frac_low, frac_high=frac_high)
@@ -445,8 +453,9 @@ IF sumtst EQ 0 THEN BEGIN
 ;          IF NOT keyword_set(all_levels) THEN  p=p[0:nlev-1] ; remove the populaton of the higher ion:
       p=p/total(p)  ; renormalise
 
-; Includes rec/ion corrections if ion is not He-like    
-      IF status_ionrec GT 0 and iz-ion ne 1 THEN begin 
+; 3-Dec-2026, PRY: removed check on He-like ions
+;      IF status_ionrec GT 0 and iz-ion ne 1 THEN begin
+      IF status_ionrec GT 0 THEN begin
 ;              IF tag_exist(rates1.ion_data,'autostr')  THEN BEGIN
 ; the C matrix should only have the levels of the main ion, 
 ; so we remove the levels of the higher ion:
