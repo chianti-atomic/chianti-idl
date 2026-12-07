@@ -221,6 +221,11 @@
 ;
 ;       Ver.11, 31-Jul-2025, Peter Young
 ;            Now calls get_ieq for interpolating the ion fractions.
+;
+;       Ver.12, 04-Dec-2026, Peter Young
+;            Updated the numerical constants to modern values.
+;            Interpolation is now performed for alog10(gff) rather
+;            than gff.
 ;-
 
 
@@ -236,11 +241,10 @@ if n_params(0) lt 3 then begin
   return
 endif
 
-
-kb=1.38062d-16   ; erg/K
-h=6.6262d-27     ; erg s
-c=2.997925d+10   ; cm/s
-ryd=2.17992d-11  ; erg
+kb=1.380649d-16   ; erg/K
+h=6.62607015d-27     ; erg s
+c=2.997925d+10       ; cm/s
+ryd=2.17987236d-11   ; erg
 factor=5.44436d-39  ; this is f_k of Eq.15 of Sutherland
 rescale=1.d+40
 ;
@@ -405,8 +409,10 @@ nei=n_elements(elt_i)
 FOR z=1,30 DO BEGIN
   gg = z^2*ryd/kb* ident_wvl #(1/temp)
   i_gg = (ALOG10(gg)+4.d)*5.d
-  big = bilinear(gff,i_gg,i_uu)
-  newbig=big*exp(-uu)*z^2*( (1/wvl^2)#ident_t )
+  ;
+  ; 4-Dec-2026, PRY: bilinear is now applied to alog10(gff) rather than gff.
+  big = bilinear(alog10(gff),i_gg,i_uu)
+  newbig=10.^big*exp(-uu)*z^2*( (1/wvl^2)#ident_t )
 
   FOR iz=0,nei-1 DO BEGIN
     this_abund=abund[elt_i[iz]]

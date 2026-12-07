@@ -142,6 +142,9 @@ PRO itoh, temp, wvl, int, sumt=sumt, dem_int=dem_int, $
 ;
 ;    Ver.10, 31-Jul-2025, Peter Young
 ;            Now calls get_ieq for interpolating the ion fractions.
+;
+;    Ver.11, 04-Dec-2026, Peter Young
+;            Updated numerical constants to modern values.
 ;-
 
 
@@ -194,9 +197,12 @@ ENDELSE
 nt=n_elements(temp)
 nw=n_elements(wvl)
 
-cc=2.997825d18    ; ang/s
-hkt=4.1356692d-15 / 8.61735d-5 / temp
-
+;
+; 4-Dec-2026: Updated numerical constants.
+;
+cc=2.997925d+18   ; ang/s
+hk=4.135667696d-15 / 8.617333262d-5
+hkt=hk/ temp
 
 ;
 ; DEM_INT and EM_INT implementation
@@ -364,13 +370,17 @@ FOR z=1,30 DO BEGIN
 
     IF yi[0] NE -1. THEN BEGIN 
 
-      contrib=gf*z^2*1.426d-27*abund[elt_i[j]]* $
+      ;
+      ; PRY, 4-Dec-2026: I've adjusted the constant from 1.426d-27 to 1.42555d-27.
+      ; 
+      contrib=gf*z^2*1.42555d-27*abund[elt_i[j]]* $
               (yi # (dblarr(nw) + 1.)) * $
               (sqrt(temp) # (dblarr(nw) + 1.)) * $
-              exp(-little_u)*hkt*cc/ $
+              exp(-little_u)* $
+              hkt*cc/ $
               ((dblarr(n_elements(yi)) + 1.) # wvl)^2 * $
               erg2phot * dem_arr
-      
+
       int=int+contrib
       
     ENDIF 
