@@ -1,9 +1,9 @@
 
 PRO freefree, temp, wvl, int, sumt=sumt, dem_int=dem_int, $
-              photons=photons, min_abund=min_abund, verbose=verbose, $
-              kev=kev, em_int=em_int, sngl_ion=sngl_ion, element=element, $
-              abund_file=abund_file, ioneq_file=ioneq_file
-
+                      photons=photons, min_abund=min_abund, verbose=verbose, $
+                      kev=kev, em_int=em_int, sngl_ion=sngl_ion, element=element, $
+                      abund_file=abund_file, ioneq_file=ioneq_file, $
+                      itoh=itoh,sutherland=sutherland,vanhoof=vanhoof
 
 ;+
 ; NAME:
@@ -80,6 +80,14 @@ PRO freefree, temp, wvl, int, sumt=sumt, dem_int=dem_int, $
 ;
 ;     VERBOSE: If set, then information will be printed to the screen.
 ;
+;     ITOH:    If set, then the Itoh (2000) Gaunt factors are used.
+;
+;     SUTHERLAND:  If set, then the Sutherland (1998) Gaunt factors are
+;                  used.
+;
+;     VANHOOF: If set, then the Van Hoof et al. (2015) Gaunt factors are
+;              used.
+;
 ; OUTPUTS:
 ;     Int:    Free-free continuum intensity in units of 
 ;             10^-40 erg cm^3/s/sr/Angstrom  
@@ -96,23 +104,12 @@ PRO freefree, temp, wvl, int, sumt=sumt, dem_int=dem_int, $
 ;             10^-40 erg cm^3/s/sr/keV
 ;
 ; CALLS:
-;     SUTHERLAND, ITOH
+;     CH_FF_GAUNT_FACTOR, READ_ABUND, CH_CHOOSE_ABUND, READ_IONEQ, GET_IEQ
 ;
 ; PROGRAMMING NOTES:
-;     This routine calls out to sutherland.pro and itoh.pro to
-;     actually calculate the continuum. 
-;
-;     The Itoh fitting formula is only valid for (6.0 LE logT LE 8.5). 
-;     For temperatures below this, we thus switch to the Sutherland 
-;     fitting formula. There is very little (<1%) between the two at 
-;     logT=6.
-;
-;     Itoh also has a constraint on the quantity u=hc/kTl (l=wavelength), 
-;     such that (-4 LE log u LE 1.0). The upper limit corresponds to the 
-;     continuum being cut-off prematurely at low wavelengths. E.g., for 
-;     T=10^6 the cutoff is at 14.39 angstroms. For these low wavelengths 
-;     we also use the Sutherland data to complete the continuum. Note that 
-;     the continuum at these wavelengths is very weak
+;     The routine CH_FF_GAUNT_FACTOR determines the default source of the
+;     free-free Gaunt factors. The user can control which calculation is
+;     used using keyword parameters (see above).
 ;
 ;     To calculate the continuum spectrum the user should specify
 ;     whether the plasma structure is specified through a differential
@@ -174,83 +171,175 @@ PRO freefree, temp, wvl, int, sumt=sumt, dem_int=dem_int, $
 ;    v.11, 19-Aug-2019, Peter Young
 ;          Updated header; deleted some old, commented-out code;
 ;          removed references to no_setup.
+;
+;    v.12, 07-Dec-2026, Peter Young
+;          Major overhaul of routine, which now calls ch_ff_gaunt_factor to
+;          get the Gaunt factor; numerical constants have been updated to
+;          modern values.
 ;-
-
 
 IF n_params() lt 3 then begin
   print,'Use: IDL> freefree, temp, wvl, int [, /sumt, dem_int=, em_int= '
   print,'                    /photons, min_abund=, /verbose, /kev, '
   print,'                    sngl_ion=, element=, ioneq_file='
-  print,'                    abund_file= ] '
+  print,'                    abund_file=, /itoh, /sutherland, /vanhoof ] '
   print,'  '
   return
 ENDIF 
 
+kb=1.380649d-16   ; erg/K
+h=6.62607015d-27     ; erg s
+c=2.997925d+10   ; cm/s
+factor=5.44436d-39  ; this is f_k of Eq.15 of Sutherland
+rescale=1.d+40
 
-t1=systime(1)
+;
+; Use a widget to select the abundance file if not specified by abund_file.
+;
+IF n_elements(abund_file) EQ 0 THEN BEGIN
+  abund_file=ch_choose_abund()
+ENDIF
+read_abund,abund_file,abund,ab_ref, element=element
 
-temp=double(temp)
-wvl=double(wvl)
+;
+; Always use the default ioneq file, unless specified by user.
+;
+IF n_elements(ioneq_file) EQ 0 THEN ioneq_file=!ioneq_file
+read_ioneq,ioneq_file,ioneq_logt,ioneq, ioneq_ref, element=element, sngl_ion=sngl_ion
+
+zmax=max(where(abund gt 0.))+1
+
+IF n_elements(min_abund) EQ 0 THEN min_abund=0.
+k=where(abund LT min_abund,nk)
+IF nk NE 0 THEN abund[k]=0.
+
+n_ioneq_logt=n_elements(ioneq_logt)
+
+nwvl=n_elements(wvl)
+nt=n_elements(temp)
+
+t=double(temp)
+w=double(wvl)
+
+int=dblarr(nwvl,nt)
+
+ident_t = make_array(nt,val=1.,/double)
+ident_wvl = make_array(nwvl,val=1.,/double)
 
 ;
 ; * keV units *
-; For the calculation of the continuum, it's simply necessary to pass the
-; /kev keyword on to itoh.pro and sutherland.pro. However, there's also a
-; check in freefree.pro based on wavelength that needs to be corrected. I
-; thus define 'chckwvl' for this, with a different definition in the case
-; of /kev.
+;
+IF keyword_set(kev) THEN BEGIN
+  efact=12.398/w^2   ; hc/E^2 factor to multiply continuum by
+  w=12.398/w   ; convert energies to angstroms
+ENDIF ELSE BEGIN
+  efact=1d0
+ENDELSE
+
+;
+; Note that wvl has been converted to Angstroms at this stage, so no
+; correction for the /kev keyword is required.
 ; 
-chckwvl=wvl
-IF keyword_set(kev) THEN chckwvl=12.398/wvl
-
-
-IF n_elements(dem_int) NE 0 THEN BEGIN
-   IF n_elements(dem_int) NE n_elements(temp) THEN BEGIN
-      print,'% FREEFREE: Warning, number of elements of DEM_INT must match'
-      print,'  the number of temperatures. Freefree continuum not calculated.'
-      return
-   ENDIF
-ENDIF
-
+IF keyword_set(photons) THEN BEGIN
+  erg2phot=( w # (dblarr(nt) + 1.) ) / 1.9864d-8
+ENDIF ELSE BEGIN
+  erg2phot= (dblarr(nwvl) + 1. ) # (dblarr(nt) + 1.)
+ENDELSE
 
 ;
-; I've modified the code below to simply calculate the Itoh
-; continuum for the complete range of wavelengths and temperatures,
-; and then replace any zero values with the continuum from Sutherland.
-; 
-; Previously I had split the temperature range into above and below
-; 10^6 K, using Sutherland below and Itoh above. I then also had to
-; check for wavelengths outside of Itoh's range and replace
-; these with Sutherland's data. A potential problem was if
-; DEM_INT was specified and there was only one temperature below 10^6
-; (e.g., logT=5.9). The routine sutherland.pro would then reject the
-; single temperature value as two or more are required for a DEM
-; calculation. The new method thus fixes this.
+; DEM_INT and EM_INT implementation
+; ---------------------------------
+;  If DEM_INT is specified then it's necessary to multiply by the
+;  DEM values by the factor dT (=ln(10)*T*d(log10(T)).
 ;
-; The new method will be slower than the old but since computers are
-; now a lot faster this isn't a major problem.
+;  I implement this by introducing a keyword dT. If dT=1 then a DEM is
+;  assumed, while dt=0 implies EM values. In the latter case DEM_INT
+;  is set to be EM_INT.
 ;
-itoh,temp,wvl,int,photons=photons, $
-     dem_int=dem_int,min_abund=min_abund,kev=kev,em_int=em_int, $
-     abund_file=abund_file, ioneq_file=ioneq_file, sngl_ion=sngl_ion, $
-     element=element
+;  EM_VALS is set to be DEM_INT or EM_INT and is used in the rest of
+;  the code.
 ;
-k=where(int EQ 0.,nk)
-IF nk NE 0 THEN BEGIN
-  sutherland,temp,wvl,int1,photons=photons, $
-             dem_int=dem_int,min_abund=min_abund,kev=kev,em_int=em_int, $
-             abund_file=abund_file, ioneq_file=ioneq_file, sngl_ion=sngl_ion, $
-             element=element
-  int[k]=int1[k]
+CASE 1 OF 
+  n_elements(dem_int) NE 0 AND n_elements(em_int) NE 0: BEGIN
+    message,/info,/cont,'Please specify only one of DEM_INT and EM_INT. Returning...'
+    return
+  END
+ ;
+  n_elements(dem_int) EQ 0 AND n_elements(em_int) NE 0: BEGIN
+    em_vals=em_int
+    dt=0
+  END 
+ ;
+  n_elements(dem_int) NE 0 AND n_elements(em_int) EQ 0: BEGIN
+    em_vals=dem_int
+    dt=1
+  END 
+ ;
+  n_elements(dem_int) EQ 0 AND n_elements(em_int) EQ 0: BEGIN
+    em_vals=dblarr(nt)+1.
+    dt=0
+  END 
+ENDCASE
+
+;
+; Make sure EM_VALS has same size as TEMP
+;
+em_vals=double(em_vals)
+IF n_elements(em_vals) NE n_elements(temp) THEN BEGIN
+  message,/info,/cont,'Warning, number of elements of DEM_INT (EM_INT) must match the '+ $
+          'number of temperatures. Returning...'
+  return
 ENDIF 
 
-siz=size(int)
+;
+; Evaluate the quantity 'demfactor', this is simply the factor dT and
+; so if /dt is not set then demfactor is set to 1.
+;
+IF keyword_set(dt) THEN BEGIN
+  IF n_elements(temp) LT 2 THEN BEGIN
+    message,/info,/cont,'Two or more temperatures must be specified if DEM_INT is specified. Returning...'
+    return
+  ENDIF 
+ ;
+  lt1=alog10(t[0:nt-2])
+  lt2=alog10(t[1:*])
+  mean_lt=mean(lt2-lt1)
+  max_LT=max(lt2-lt1)
+  min_LT=min(lt2-lt1)
+  IF max_LT-mean_LT GE 0.05*mean_LT OR mean_LT-min_LT GE 0.05*mean_LT THEN BEGIN
+    message,/info,/cont,'Error, LOG10 TEMP needs to be evenly spaced if DEM_INT is specified.'+ $
+            'For example, LOG10 TEMP should be spaced at 0.1 dex intervals.'
+    return
+  ENDIF 
+  demfactor=t*mean_lt/alog10(exp(1))
+END ELSE BEGIN
+  demfactor = make_array(nt,val=1.,/double) 
+ENDELSE 
 
-IF keyword_set(sumt) AND (siz[0] GT 1) THEN int=total(int,2)
+uu = h*c*1.d8/kb*(1./w)#(1./t)
 
-IF keyword_set(verbose) THEN BEGIN 
-  t2=systime(1)
-  print,format='("% FREEFREE: continuum calculated in ",f8.1," seconds")',t2-t1
-END  
+FOR charge=1,30 DO BEGIN
+  gaunt_factor=ch_ff_gaunt_factor(charge,temp,wvl,kev=kev, $
+                                  sutherland=sutherland, itoh=itoh, $
+                                  vanhoof=vanhoof)
+
+  rad=gaunt_factor*exp(-uu)*charge^2*( (1/w^2) # (1./sqrt(t)) ) * $
+      factor*c*1d8*rescale * erg2phot
+
+  FOR elt=charge,30 DO BEGIN
+    IF abund[elt-1] NE 0. THEN BEGIN 
+      ion_frac=get_ieq(temp,elt,charge+1,ioneq_logt=ioneq_logt, $
+                       ioneq_frac=ioneq)
+     ;
+      IF total(ion_frac) GT 0. THEN BEGIN 
+        int=int+rad*abund[elt-1]* $
+               (ident_wvl # (ion_frac*em_vals*demfactor) )
+      ENDIF 
+    ENDIF 
+  ENDFOR
+ENDFOR 
+
+IF keyword_set(sumt) THEN int=total(int,2)
 
 END
+
