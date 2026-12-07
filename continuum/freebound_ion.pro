@@ -86,8 +86,11 @@ PRO freebound_ion, temp, wvl, int, iz, ion, ip=ip, vdata=vdata, pe=pe, $
 ;      Ver.8, 07-Dec-2023, Peter Young
 ;          For conversion to keV, I changed indgen to lindgen due to
 ;          errors if there are too many wavelength bins.
+;      Ver.9, 09-Nov-2026, Peter Young
+;          Fixed bug when checking which levels can be reached by the
+;          incoming electron energies; now uses ch_ip to get the ionization
+;          potential.
 ;-
-
 
 if n_params() lt 5 then begin
     print,' > freebound_ion, temp, wvl, int, iz, ion, ip=ip, vdata=vdata, '
@@ -117,7 +120,6 @@ ENDIF ELSE BEGIN
   efact=1d0
 ENDELSE
 
-
 IF (n_elements(vdata) EQ 0) AND NOT keyword_set(noverner) THEN BEGIN
   vdata=dblarr(10,465)
   dir=concat_dir(!xuvtop,'continuum')
@@ -127,13 +129,9 @@ IF (n_elements(vdata) EQ 0) AND NOT keyword_set(noverner) THEN BEGIN
   free_lun,lun
 ENDIF
 
-;IF n_elements(pe) EQ 0 AND n_elements(klgfb) EQ 0 THEN read_klgfb,pe,klgfb
-
 IF n_elements(ip) EQ 0 THEN BEGIN
-  dir=concat_dir(!xuvtop,'ip')
-  fname=concat_dir(dir,'chianti.ip')
-  read_ip,fname,ionpot,ref
-  ip=ionpot[iz-1,ion-1]
+  zion2name,iz,ion,name
+  ip=ch_ip(name,/cm)
 ENDIF
 
 ewvl=1d8/wvl
@@ -148,23 +146,20 @@ IF file_exist(ename) THEN BEGIN
   mult=float(mult)
   ind=where(ecm EQ 0. AND l1 NE 1)
   IF ind[0] NE -1 THEN ecm[ind]=ecmth[ind]
-  wecm=1.e+8/(ip-ecm)
   necm=n_elements(ecm)
 ENDIF ELSE BEGIN
   IF keyword_set(kev) THEN wvl=wvl_save
   return
 ENDELSE
 
-
 ;
-; if the maximum energy in WVL is not enough to ionize the ion, then don't
-; bother calculating emissivity
+; If the maximum energy in WVL is not enough to ionize the ion, then do
+; not calculate emissivity.
 ;
 IF max(ewvl) LT min(ip-ecm) THEN BEGIN
   IF keyword_set(kev) THEN wvl=wvl_save
   return
 ENDIF
-
 
 ;
 ; read .fblvl file for recombining ion
@@ -178,7 +173,18 @@ ENDIF ELSE BEGIN
   multr=1.
 ENDELSE
 
-ind=where( (wecm GE 0.) AND (max(ewvl) GE (ip-ecm)) )
+;
+; Remove levels that can not be reached by the energies of the incoming
+; electron (ewvl). Also require that levels be below the ionization
+; athreshold.
+;
+; 9-Nov-2026, PRY
+; There was a bug in the check below, such that ewvl must be GE ip-ecm,
+; not ecm. I also changed the check on wecm to a check on ecm, which
+; allowed me to get rid of wecm.
+; 
+ind=where( (ecm LE ip) AND (max(ewvl) GE (ip-ecm)) )
+;ind=where( (wecm GE 0.) AND (max(ewvl) GE ecm) )
 ni=n_elements(ind)
 IF ind[0] EQ -1 THEN BEGIN
   IF keyword_set(kev) THEN wvl=wvl_save
@@ -207,7 +213,6 @@ IF ind[0] NE -1 THEN BEGIN
   int[ind]=exp(lrad+f[ind])*1d40/4d0/!pi
 ENDIF
 
-
 ;
 ; multiply int by the hc/E^2 factor if /kev set
 ;
@@ -222,6 +227,5 @@ IF keyword_set(kev) THEN BEGIN
  ; and set wavelengths back to energy units
   wvl=wvl_save
 ENDIF
-
 
 END
