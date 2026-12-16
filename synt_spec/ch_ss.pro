@@ -547,6 +547,8 @@
 ;       v.28, 16-Apr-2025, Peter Young
 ;          If the lookup tables are enabled, then the photoexcitation options are
 ;          now disabled (since the two are not compatible).
+;       v.29, 16-Dec-2026, Peter Young
+;          Adjusted sizes of two text windows due to changes in IDL 9.2.
 ;
 ;
 ; TO DO LIST:
@@ -554,7 +556,7 @@
 ;           kev
 ;           Allow plots in intensities instead of intensities A-1
 ;
-; VERSION     :  V.28
+; VERSION     :  V.29
 ;
 ;-
 PRO restore_spectrum
@@ -4561,7 +4563,7 @@ dummy = WIDGET_LABEL(min_abund_base1,value='Min. Abund.')
 min_abund_button = WIDGET_BUTTON(min_abund_base1,value='HELP', ysize=20)
 
 min_abund_ev = widget_text(min_abund_base1,/edit,$
-                           xsize=4,uvalue='MIN_ABUND',$
+                           xsize=10,uvalue='MIN_ABUND',$
                            value=strtrim(string(MIN_ABUND, format='(e9.2)'),2), font=font)
 
 ;WIDGET_CONTROL, min_abund_ev,set_value=strtrim(string(MIN_ABUND, format='(e9.2)'),2)
@@ -4706,7 +4708,7 @@ fsave_sp = widget_button(dummy2, value='Save spectrum (FITS)')
 ;
 ; Window for displaying information about the lines selected with mouse
 ;
-show_lines = WIDGET_TEXT(syn_main_base,ysiz=8, $
+show_lines = WIDGET_TEXT(syn_main_base,ysiz=8,xsiz=130, $
                          value='Watch this space for information',/scroll,/wrap)
 
 ; if n_elements(atmosphere_file) eq 0 then atmosphere_file=''

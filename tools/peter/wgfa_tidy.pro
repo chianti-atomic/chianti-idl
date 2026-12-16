@@ -100,7 +100,10 @@ PRO WGFA_TIDY, FILEIN, FILEOUT, ENFILE=ENFILE, NO_INFO=NO_INFO, $
 ;                Changed how theoretical wavelengths are
 ;                calculated. If either of the levels does not have an
 ;                observed energy, then the wavelength is now
-;                calculated only with the theoretical energies. 
+;                calculated only with the theoretical energies.
+;       Ver.11, 10-Dec-2026, Peter Young
+;                Wavelengths below 10 A are now written with five
+;                decimal places.
 ;
 ;-
 
@@ -252,6 +255,7 @@ FOR i=1,n DO BEGIN
      ; wavelengths based on the wavelength value.
      ;
       CASE 1 OF
+        abs(w) LT 10.: format='(2i5,f15.5,2e15.3)'
         abs(w) LT 50.: format='(2i5,f15.4,2e15.3)'
         abs(w) GE 5e4 AND abs(w) LT 5e5: format='(2i5,f15.2,2e15.3)'
         abs(w) GE 5e5: format='(2i5,f15.2,2e15.3)'
